@@ -77,10 +77,6 @@ public class RobotController : MonoBehaviour
                 body.useGravity = false;
                 Debug.Log("<color=green>[RobotController]</color> Kök gövde Immovable yapıldı (Tamamen sabit).");
             }
-            
-            // Çarpışma dedektörünü tüm gövdelere ekle
-            RobotCollisionDetector detector = body.gameObject.AddComponent<RobotCollisionDetector>();
-            detector.mainController = this;
         }
 
         lastPos = transform.position;
@@ -88,15 +84,6 @@ public class RobotController : MonoBehaviour
 
         // 2. Robot sahneye yüklendiğinde zincir gibi yığılmasını engellemek için motorları kilitler
         InitializeMotors();
-
-        // Renk değişimi için orijinal materyalleri kaydet
-        foreach(var r in GetComponentsInChildren<Renderer>()) 
-        {
-            if (!r.gameObject.name.Contains("Ghost"))
-                originalMaterials[r] = r.materials;
-        }
-        errorMaterial = new Material(Shader.Find("Standard"));
-        errorMaterial.color = new Color(0.8f, 0.1f, 0.1f, 1f); // Kırmızımsı
     }
 
     private void FixedUpdate()
@@ -191,28 +178,17 @@ public class RobotController : MonoBehaviour
         if (trajectoryCoroutine != null) StopCoroutine(trajectoryCoroutine);
 
         Debug.LogError($"<color=red>[ACİL DURDURMA]</color> {reason}");
-        
-        // Robotu kırmızıya boya
-        foreach(var r in GetComponentsInChildren<Renderer>()) 
-        {
-            if (r.gameObject.name.Contains("Ghost") || !originalMaterials.ContainsKey(r)) continue;
-            Material[] mats = new Material[r.materials.Length];
-            for(int i=0; i<mats.Length; i++) mats[i] = errorMaterial;
-            r.materials = mats;
-        }
     }
 
     public void ResetEmergencyStop()
     {
         isEmergencyStopped = false;
-        
-        // Renkleri geri yükle
-        foreach(var kvp in originalMaterials) 
-        {
-            if (kvp.Key != null) kvp.Key.materials = kvp.Value;
-        }
-
         Debug.Log("<color=green>[RobotController]</color> Acil durdurma sıfırlandı. Robot tekrar harekete hazır.");
+    }
+
+    public bool IsMoving()
+    {
+        return trajectoryCoroutine != null;
     }
 
     private void MoveToAnglesSmoothRad(float[] targetAnglesRad, float duration, int steps)
@@ -273,31 +249,69 @@ public class RobotController : MonoBehaviour
                     break;
 
                 case RobotTaskType.Pick:
-                    if (currentGrabJoint == null && joints[5] != null)
+                    if (grabbedObject == null && joints[5] != null)
                     {
-                        Collider[] colliders = Physics.OverlapSphere(joints[5].transform.position, 0.2f);
+                        float searchRadius = 0.5f; // Yarıçapı 50cm'ye çıkardık
+                        Collider[] colliders = Physics.OverlapSphere(joints[5].transform.position, searchRadius);
+                        
+                        GameObject bestTarget = null;
+                        Rigidbody bestRb = null;
+                        float minDist = float.MaxValue;
+
                         foreach(var col in colliders)
                         {
-                            Rigidbody rb = col.GetComponent<Rigidbody>();
-                            if (rb != null && col.gameObject != this.gameObject && !col.transform.IsChildOf(this.transform) && !col.gameObject.name.ToLower().Contains("base"))
+                            if (col.gameObject != this.gameObject && !col.transform.IsChildOf(this.transform) && !col.gameObject.name.ToLower().Contains("base"))
                             {
-                                grabbedObject = col.gameObject;
-                                currentGrabJoint = joints[5].gameObject.AddComponent<FixedJoint>();
-                                currentGrabJoint.connectedBody = rb;
-                                Debug.Log($"<color=green>[GRIPPER]</color> Nesne tutuldu: {grabbedObject.name}");
-                                break;
+                                float dist = Vector3.Distance(joints[5].transform.position, col.transform.position);
+                                if (dist < minDist)
+                                {
+                                    minDist = dist;
+                                    bestTarget = col.attachedRigidbody != null ? col.attachedRigidbody.gameObject : col.gameObject;
+                                    bestRb = col.attachedRigidbody;
+                                }
                             }
+                        }
+
+                        if (bestTarget != null)
+                        {
+                            grabbedObject = bestTarget;
+                            if (bestRb != null)
+                            {
+                                bestRb.isKinematic = true;
+                                bestRb.useGravity = false;
+                            }
+                            
+                            grabbedObject.transform.SetParent(joints[5].transform, true);
+
+                            // AR takibini bozmak için AR bileşenlerini siliyoruz
+                            MonoBehaviour[] monos = grabbedObject.GetComponents<MonoBehaviour>();
+                            foreach(var m in monos) {
+                                if(m != null && m.GetType().Name.Contains("AR")) Destroy(m);
+                            }
+
+                            Debug.Log($"<color=green>[GRIPPER]</color> Nesne tutuldu: {grabbedObject.name} (Mesafe: {minDist:F2}m)");
+                        }
+                        else
+                        {
+                            Debug.LogWarning($"<color=orange>[GRIPPER]</color> Etrafta ({searchRadius}m) tutulacak uygun Rigidbody bulunamadı!");
                         }
                     }
                     yield return new WaitForSeconds(0.5f);
                     break;
 
                 case RobotTaskType.Place:
-                    if (currentGrabJoint != null)
+                    if (grabbedObject != null)
                     {
                         Debug.Log($"<color=yellow>[GRIPPER]</color> Nesne bırakıldı: {grabbedObject.name}");
-                        Destroy(currentGrabJoint);
-                        currentGrabJoint = null;
+                        
+                        grabbedObject.transform.SetParent(null, true);
+                        Rigidbody rb = grabbedObject.GetComponent<Rigidbody>();
+                        if (rb != null)
+                        {
+                            rb.isKinematic = false; 
+                            rb.useGravity = true;
+                        }
+                        
                         grabbedObject = null;
                     }
                     yield return new WaitForSeconds(0.5f);
@@ -452,11 +466,15 @@ public class RobotController : MonoBehaviour
                     
                     bool hitObstacle = false;
                     // 1. Raycast (Duvarın arkasına veya masanın altına geçmeyi engellemek için)
-                    if (Physics.Linecast(wsBase.position, worldPos, out RaycastHit lineHit))
+                    Vector3 dir = worldPos - wsBase.position;
+                    float dist = dir.magnitude;
+                    RaycastHit[] rayHits = Physics.RaycastAll(wsBase.position, dir.normalized, dist);
+                    foreach(var hit in rayHits)
                     {
-                        if (lineHit.collider.gameObject != this.gameObject && !lineHit.collider.transform.IsChildOf(this.transform) && !lineHit.collider.gameObject.name.ToLower().Contains("base"))
+                        if (hit.collider.gameObject != this.gameObject && !hit.collider.transform.IsChildOf(this.transform) && !hit.collider.gameObject.name.ToLower().Contains("base"))
                         {
                             hitObstacle = true;
+                            break;
                         }
                     }
 

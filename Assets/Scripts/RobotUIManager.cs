@@ -10,10 +10,13 @@ public class RobotUIManager : MonoBehaviour
     private GameObject mainUIContainer;
     
     // Paneller
-    private GameObject sidebar;
     private GameObject contentArea;
-    private GameObject homePanel, fkPanel, ikPanel, workspacePanel, taskPanel;
+    private GameObject fkPanel, ikPanel, workspacePanel, taskPanel;
     private List<GameObject> allPanels = new List<GameObject>();
+    
+    // Tab Menü
+    private List<Button> menuTabButtons = new List<Button>();
+    private List<TextMeshProUGUI> menuTabLabels = new List<TextMeshProUGUI>();
 
     // UI Elemanları
     private TextMeshProUGUI posText;
@@ -32,10 +35,8 @@ public class RobotUIManager : MonoBehaviour
     
     // Görev Yöneticisi
     private List<RobotController.RobotTask> currentTasks = new List<RobotController.RobotTask>();
-    private GameObject taskContainer; // taskListText yerine ScrollView Container'ı
+    private GameObject taskContainer;
     private TextMeshProUGUI taskStatusText;
-    private GameObject emergencyAlertPanel;
-    private TextMeshProUGUI emergencyAlertText;
     
     // Ters Kinematik Sonuç Paneli
     private TextMeshProUGUI ikResultText;
@@ -71,10 +72,45 @@ public class RobotUIManager : MonoBehaviour
 
     private void Update()
     {
-        if (mainUIContainer != null && mainUIContainer.activeSelf && posText != null && robot != null)
+        if (robot != null && posText != null)
         {
             Vector3 pos = robot.GetCurrentEndEffectorPosition();
-            posText.text = $"X: {(pos.x * 1000f):F1} mm\nY: {(pos.y * 1000f):F1} mm\nZ: {(pos.z * 1000f):F1} mm";
+            posText.text = $"X: {pos.x * 1000f:F1}  Y: {pos.y * 1000f:F1}  Z: {pos.z * 1000f:F1}";
+
+            bool isMoving = robot.IsMoving();
+            
+            // UI Senkronizasyonu (Eğer robot o an bir yörünge/görev çalıştırıyorsa sliderları kitle ve canlı canlı izle)
+            if (fkSliders != null && fkSliders.Length == 6)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    if (fkSliders[i] != null)
+                    {
+                        fkSliders[i].interactable = !isMoving; // Hareket ederken kaydırılamasın
+                        
+                        if (isMoving && robot.joints[i] != null)
+                        {
+                            float currentDeg = robot.joints[i].xDrive.target;
+                            fkSliders[i].SetValueWithoutNotify(currentDeg);
+                            
+                            // TextMeshPro değerini güncelle
+                            var valText = fkSliders[i].transform.parent.GetComponentsInChildren<TextMeshProUGUI>()[1];
+                            if (valText != null) valText.text = $"{currentDeg:F0}°";
+                        }
+                    }
+                }
+            }
+
+            // IK Metin kutularını da senkronize et (Eğer elinle odaklanmadıysan)
+            if (isMoving && ikX != null && ikY != null && ikZ != null)
+            {
+                if (!ikX.isFocused && !ikY.isFocused && !ikZ.isFocused)
+                {
+                    ikX.SetTextWithoutNotify($"{pos.x * 1000f:F1}");
+                    ikY.SetTextWithoutNotify($"{pos.y * 1000f:F1}");
+                    ikZ.SetTextWithoutNotify($"{pos.z * 1000f:F1}");
+                }
+            }
         }
     }
 
@@ -133,9 +169,8 @@ public class RobotUIManager : MonoBehaviour
 
     private void BuildUI()
     {
-        // 1. Canvas Oluştur
         if (canvasObj != null) Destroy(canvasObj);
-        allPanels.Clear(); // ÖNCEKİ PANELLERİ LİSTEDEN TEMİZLE! Üst üste binme sorunu buydu!
+        allPanels.Clear();
 
         canvasObj = new GameObject($"RoboMesh_Canvas_{gameObject.GetInstanceID()}");
         Canvas canvas = canvasObj.AddComponent<Canvas>();
@@ -144,12 +179,11 @@ public class RobotUIManager : MonoBehaviour
         
         CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1080, 1920); // DİKEY (PORTRAIT) MOD İÇİN
+        scaler.referenceResolution = new Vector2(1080, 1920);
         scaler.matchWidthOrHeight = 0.5f;
         
         canvasObj.AddComponent<GraphicRaycaster>();
 
-        // EventSystem (Yoksa)
         if (FindFirstObjectByType<UnityEngine.EventSystems.EventSystem>() == null)
         {
             GameObject esObj = new GameObject("EventSystem");
@@ -157,121 +191,120 @@ public class RobotUIManager : MonoBehaviour
             esObj.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
         }
 
-        // 2. Ana Konteyner (Alt %60, Transparan)
         mainUIContainer = new GameObject("MainUIContainer");
         mainUIContainer.transform.SetParent(canvasObj.transform, false);
         RectTransform mainRt = mainUIContainer.AddComponent<RectTransform>();
-        mainRt.anchorMin = new Vector2(0f, 0f); // Sol alt
-        mainRt.anchorMax = new Vector2(1f, 0.60f); // Sağ, Ekranın %60 yüksekliği
+        mainRt.anchorMin = new Vector2(0f, 0.64f);
+        mainRt.anchorMax = new Vector2(1f, 1f);
         mainRt.offsetMin = Vector2.zero;
         mainRt.offsetMax = Vector2.zero;
         
         Image mainBg = mainUIContainer.AddComponent<Image>();
-        mainBg.color = bgColor;
+        mainBg.color = new Color(0.04f, 0.07f, 0.12f, 0.85f);
 
-        // HORIZONTAL LAYOUT GROUP KULLANMIYORUZ! (Sıkışma sorununu yaratan oydu)
-        // Bunun yerine Yüzdelik (Anchor) kullanacağız.
+        VerticalLayoutGroup mainVLG = mainUIContainer.AddComponent<VerticalLayoutGroup>();
+        mainVLG.spacing = 0;
+        mainVLG.padding = new RectOffset(0, 0, 0, 0);
+        mainVLG.childControlWidth = true;
+        mainVLG.childControlHeight = false;
+        mainVLG.childForceExpandHeight = false;
 
-        // 3. Sol Menü (Sidebar) - Alt bölümün Sol %35'i
-        sidebar = new GameObject("Sidebar");
-        sidebar.transform.SetParent(mainUIContainer.transform, false);
-        RectTransform sidebarRt = sidebar.AddComponent<RectTransform>();
-        sidebarRt.anchorMin = new Vector2(0f, 0f); 
-        sidebarRt.anchorMax = new Vector2(0.35f, 1f); // %35 genişlik
-        sidebarRt.offsetMin = Vector2.zero;
-        sidebarRt.offsetMax = Vector2.zero;
+        GameObject headerBar = new GameObject("HeaderBar");
+        headerBar.transform.SetParent(mainUIContainer.transform, false);
+        LayoutElement headerLe = headerBar.AddComponent<LayoutElement>();
+        headerLe.minHeight = 70;
+        Image headerBg = headerBar.AddComponent<Image>();
+        headerBg.color = sidebarColor;
 
-        Image sbImg = sidebar.AddComponent<Image>();
-        sbImg.color = sidebarColor;
+        HorizontalLayoutGroup headerHLG = headerBar.AddComponent<HorizontalLayoutGroup>();
+        headerHLG.spacing = 8;
+        headerHLG.padding = new RectOffset(15, 15, 8, 8);
+        headerHLG.childControlWidth = false;
+        headerHLG.childControlHeight = false;
+        headerHLG.childAlignment = TextAnchor.MiddleCenter;
 
-        VerticalLayoutGroup sidebarVLG = sidebar.AddComponent<VerticalLayoutGroup>();
-        sidebarVLG.spacing = 20;
-        sidebarVLG.padding = new RectOffset(20, 20, 40, 40);
-        sidebarVLG.childControlWidth = true;
-        sidebarVLG.childForceExpandHeight = false;
+        posText = CreateText("X:0  Y:0  Z:0", headerBar.transform, 28, accentBlue);
+        posText.alignment = TextAlignmentOptions.Left;
+        posText.GetComponent<RectTransform>().sizeDelta = new Vector2(500, 54);
 
-        // Başlık
-        CreateText("AR Robotic Sim", sidebar.transform, 36, accentBlue, FontStyles.Bold);
+        Button homeBtn = CreateButton("Home", headerBar.transform, () => {
+            if (robot != null) robot.GoToHomePosition();
+        }, buttonNormal);
+        homeBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(140, 50);
+        homeBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
 
-        // Ayırıcı
-        GameObject separator = new GameObject("Separator");
-        separator.transform.SetParent(sidebar.transform, false);
-        LayoutElement sepLe = separator.AddComponent<LayoutElement>();
-        sepLe.minHeight = 2;
-        Image sepImg = separator.AddComponent<Image>();
-        sepImg.color = new Color(1, 1, 1, 0.1f);
-
-        // Menü Butonları
-        CreateMenuButton("Ana Kokpit", sidebar.transform, () => SwitchPanel(homePanel));
-        CreateMenuButton("Görev Yöneticisi", sidebar.transform, () => SwitchPanel(taskPanel));
-        CreateMenuButton("İleri Kinematik Analizi", sidebar.transform, () => SwitchPanel(fkPanel));
-        CreateMenuButton("Ters Kinematik Analizi", sidebar.transform, () => SwitchPanel(ikPanel));
-        CreateMenuButton("Çalışma Uzayı Analizi", sidebar.transform, () => SwitchPanel(workspacePanel));
-
-        // Boşluk bırak
-        GameObject spacer = new GameObject("Spacer");
-        spacer.transform.SetParent(sidebar.transform, false);
-        LayoutElement spacerLe = spacer.AddComponent<LayoutElement>();
-        spacerLe.flexibleHeight = 1; // Tüm boşluğu doldur
-
-        // Sisteme Sıfırlama Butonu
-        Button resetBtn = CreateButton("Sistemi Sıfırla", sidebar.transform, () => {
-            if (robot != null)
-            {
-                robot.ResetEmergencyStop();
-                robot.SnapToHomePosition();
-            }
+        Button stopBtn = CreateButton("STOP", headerBar.transform, () => {
+            if (robot != null) robot.TriggerEmergencyStop("Kullanıcı tarafından durduruldu.");
         }, new Color(0.8f, 0.2f, 0.2f));
-        resetBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(0, 50);
+        stopBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(120, 50);
+        stopBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
 
-        // 4. İçerik Alanı - Alt bölümün Sağ %65'i
+        Button resetBtn = CreateButton("Sıfırla", headerBar.transform, () => {
+            if (robot != null) { robot.ResetEmergencyStop(); robot.SnapToHomePosition(); }
+        }, new Color(0.6f, 0.15f, 0.15f));
+        resetBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(140, 50);
+        resetBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
+
+        GameObject tabGrid = new GameObject("TabGrid");
+        tabGrid.transform.SetParent(mainUIContainer.transform, false);
+        LayoutElement tabGridLe = tabGrid.AddComponent<LayoutElement>();
+        tabGridLe.minHeight = 80;
+        Image tabGridBg = tabGrid.AddComponent<Image>();
+        tabGridBg.color = new Color(0.05f, 0.08f, 0.13f, 0.9f);
+
+        GridLayoutGroup glg = tabGrid.AddComponent<GridLayoutGroup>();
+        glg.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        glg.constraintCount = 2;
+        glg.cellSize = new Vector2(520, 50);
+        glg.spacing = new Vector2(4, 4);
+        glg.padding = new RectOffset(10, 10, 4, 4);
+        glg.childAlignment = TextAnchor.MiddleCenter;
+
+        CreateTabButton("Görev Yöneticisi", tabGrid.transform, () => SwitchPanel(taskPanel));
+        CreateTabButton("İleri Kinematik", tabGrid.transform, () => SwitchPanel(fkPanel));
+        CreateTabButton("Ters Kinematik", tabGrid.transform, () => SwitchPanel(ikPanel));
+        CreateTabButton("Çalışma Uzayı", tabGrid.transform, () => SwitchPanel(workspacePanel));
+
         contentArea = new GameObject("ContentArea");
         contentArea.transform.SetParent(mainUIContainer.transform, false);
-        RectTransform contentRt = contentArea.AddComponent<RectTransform>();
-        contentRt.anchorMin = new Vector2(0.35f, 0f); // Sidebar'ın bittiği yer
-        contentRt.anchorMax = new Vector2(1f, 1f); // Kalan %65
-        contentRt.offsetMin = Vector2.zero;
-        contentRt.offsetMax = Vector2.zero;
+        LayoutElement contentLe = contentArea.AddComponent<LayoutElement>();
+        contentLe.flexibleHeight = 1;
 
         Image contentImg = contentArea.AddComponent<Image>();
         contentImg.color = panelColor;
 
         VerticalLayoutGroup contentVLG = contentArea.AddComponent<VerticalLayoutGroup>();
-        contentVLG.spacing = 15;
-        contentVLG.padding = new RectOffset(30, 30, 40, 40);
+        contentVLG.spacing = 5;
+        contentVLG.padding = new RectOffset(15, 15, 10, 10);
         contentVLG.childControlWidth = true;
         contentVLG.childForceExpandHeight = false;
 
-        CreateHomePanel();
         CreateTaskPanel();
         CreateFKPanel();
         CreateIKPanel();
         CreateWorkspacePanel();
 
-        // Başlangıçta Ana Kokpit açık olsun
-        SwitchPanel(homePanel);
+        SwitchPanel(fkPanel);
     }
 
-    private void CreateHomePanel()
+    private void CreateTabButton(string text, Transform parent, UnityEngine.Events.UnityAction onClick)
     {
-        homePanel = new GameObject("HomePanel");
-        homePanel.transform.SetParent(contentArea.transform, false);
-        homePanel.AddComponent<RectTransform>();
-        VerticalLayoutGroup vlg = homePanel.AddComponent<VerticalLayoutGroup>();
-        vlg.spacing = 30; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
-        allPanels.Add(homePanel);
+        GameObject btnObj = new GameObject("TabBtn_" + text);
+        btnObj.transform.SetParent(parent, false);
 
-        CreateText("Ana Kokpit", homePanel.transform, 36, Color.white, FontStyles.Bold);
-        posText = CreateText("X: 0.0 mm\nY: 0.0 mm\nZ: 0.0 mm", homePanel.transform, 28, accentBlue);
-        posText.alignment = TextAlignmentOptions.Left;
+        Image img = btnObj.AddComponent<Image>();
+        img.color = buttonNormal;
 
-        CreateButton("Home (Sıfırla)", homePanel.transform, () => {
-            if (robot != null) robot.GoToHomePosition();
-        }, buttonNormal);
+        Button btn = btnObj.AddComponent<Button>();
+        btn.onClick.AddListener(onClick);
 
-        CreateButton("Acil Stop", homePanel.transform, () => {
-            if (robot != null) robot.TriggerEmergencyStop("Kullanıcı tarafından durduruldu.");
-        }, new Color(0.8f, 0.2f, 0.2f));
+        TextMeshProUGUI tmp = CreateText(text, btnObj.transform, 26, textNormal, FontStyles.Bold);
+        tmp.alignment = TextAlignmentOptions.Center;
+        RectTransform rt = tmp.GetComponent<RectTransform>();
+        StretchRect(rt);
+
+        menuTabButtons.Add(btn);
+        menuTabLabels.Add(tmp);
     }
 
     private void CreateTaskPanel()
@@ -280,18 +313,18 @@ public class RobotUIManager : MonoBehaviour
         taskPanel.transform.SetParent(contentArea.transform, false);
         taskPanel.AddComponent<RectTransform>();
         VerticalLayoutGroup vlg = taskPanel.AddComponent<VerticalLayoutGroup>();
-        vlg.spacing = 15; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
+        vlg.spacing = 8; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
         allPanels.Add(taskPanel);
 
-        CreateText("Görev Yöneticisi", taskPanel.transform, 36, Color.white, FontStyles.Bold);
+        taskStatusText = CreateText("Durum: Bekliyor", taskPanel.transform, 20, accentBlue);
         
-        taskStatusText = CreateText("Durum: Bekliyor", taskPanel.transform, 24, accentBlue);
-        
-        // Scroll View Yapısı
         GameObject scrollView = new GameObject("TaskScrollView");
         scrollView.transform.SetParent(taskPanel.transform, false);
         RectTransform svRt = scrollView.AddComponent<RectTransform>();
-        svRt.sizeDelta = new Vector2(0, 400); // 400 piksel yükseklik
+        svRt.sizeDelta = new Vector2(0, 300);
+        LayoutElement svLe = scrollView.AddComponent<LayoutElement>();
+        svLe.flexibleHeight = 1;
+        svLe.minHeight = 250;
         UnityEngine.UI.ScrollRect scrollRect = scrollView.AddComponent<UnityEngine.UI.ScrollRect>();
         scrollRect.horizontal = false; scrollRect.vertical = true;
         
@@ -304,22 +337,31 @@ public class RobotUIManager : MonoBehaviour
         
         taskContainer = new GameObject("Content");
         taskContainer.transform.SetParent(viewport.transform, false);
-        RectTransform contentRt = taskContainer.AddComponent<RectTransform>();
-        contentRt.anchorMin = new Vector2(0, 1); contentRt.anchorMax = new Vector2(1, 1);
-        contentRt.pivot = new Vector2(0.5f, 1);
+        RectTransform tcRt = taskContainer.AddComponent<RectTransform>();
+        tcRt.anchorMin = new Vector2(0, 1); tcRt.anchorMax = new Vector2(1, 1);
+        tcRt.pivot = new Vector2(0.5f, 1);
         
-        VerticalLayoutGroup vlgContent = taskContainer.AddComponent<VerticalLayoutGroup>();
-        vlgContent.childControlHeight = false; vlgContent.childControlWidth = true;
-        vlgContent.childForceExpandHeight = false; vlgContent.spacing = 5;
+        GridLayoutGroup vlgC = taskContainer.AddComponent<GridLayoutGroup>();
+        vlgC.cellSize = new Vector2(330, 90);
+        vlgC.spacing = new Vector2(10, 10);
+        vlgC.padding = new RectOffset(10, 10, 10, 10);
+        vlgC.childAlignment = TextAnchor.UpperCenter;
+        vlgC.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        vlgC.constraintCount = 3;
         
         UnityEngine.UI.ContentSizeFitter csf = taskContainer.AddComponent<UnityEngine.UI.ContentSizeFitter>();
         csf.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
         
         scrollRect.viewport = vpRt;
-        scrollRect.content = contentRt;
+        scrollRect.content = tcRt;
 
-        // Komut Ekleme Butonları
-        CreateButton("+ Git (Mevcut Konum)", taskPanel.transform, () => {
+        GameObject cmdRow = new GameObject("CmdRow");
+        cmdRow.transform.SetParent(taskPanel.transform, false);
+        HorizontalLayoutGroup cmdHlg = cmdRow.AddComponent<HorizontalLayoutGroup>();
+        cmdHlg.spacing = 5; cmdHlg.childControlWidth = true; cmdHlg.childForceExpandWidth = true;
+        cmdRow.AddComponent<LayoutElement>().minHeight = 45;
+
+        CreateButton("+ Git", cmdRow.transform, () => {
             if (robot == null) return;
             float[] currentAngles = new float[6];
             for (int i = 0; i < 6; i++) {
@@ -327,41 +369,42 @@ public class RobotUIManager : MonoBehaviour
             }
             currentTasks.Add(new RobotController.RobotTask { type = RobotController.RobotTaskType.MoveTo, targetAnglesRad = currentAngles });
             RefreshTaskListUI();
-        }, buttonNormal);
+        }, buttonNormal).GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
 
-        CreateButton("+ Bekle (2 sn)", taskPanel.transform, () => {
+        CreateButton("+ Bekle", cmdRow.transform, () => {
             currentTasks.Add(new RobotController.RobotTask { type = RobotController.RobotTaskType.Wait, waitTime = 2.0f });
             RefreshTaskListUI();
-        }, buttonNormal);
+        }, buttonNormal).GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
 
-        CreateButton("+ Tut (Gripper Kapat)", taskPanel.transform, () => {
+        CreateButton("+ Tut", cmdRow.transform, () => {
             currentTasks.Add(new RobotController.RobotTask { type = RobotController.RobotTaskType.Pick });
             RefreshTaskListUI();
-        }, buttonNormal);
+        }, buttonNormal).GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
 
-        CreateButton("+ Bırak (Gripper Aç)", taskPanel.transform, () => {
+        CreateButton("+ Bırak", cmdRow.transform, () => {
             currentTasks.Add(new RobotController.RobotTask { type = RobotController.RobotTaskType.Place });
             RefreshTaskListUI();
-        }, buttonNormal);
+        }, buttonNormal).GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
 
-        // Oynatma ve Temizleme
-        CreateButton("GÖREVİ ÇALIŞTIR", taskPanel.transform, () => {
+        GameObject actRow = new GameObject("ActRow");
+        actRow.transform.SetParent(taskPanel.transform, false);
+        HorizontalLayoutGroup actHlg = actRow.AddComponent<HorizontalLayoutGroup>();
+        actHlg.spacing = 5; actHlg.childControlWidth = true; actHlg.childForceExpandWidth = true;
+        actRow.AddComponent<LayoutElement>().minHeight = 45;
+
+        CreateButton("ÇALIŞTIR", actRow.transform, () => {
             if (robot != null && currentTasks.Count > 0) robot.ExecuteTaskSequence(currentTasks);
-        }, new Color(0.2f, 0.7f, 0.3f));
+        }, new Color(0.2f, 0.7f, 0.3f)).GetComponentInChildren<TextMeshProUGUI>().fontSize = 18;
 
-        CreateButton("Listeyi Temizle", taskPanel.transform, () => {
+        CreateButton("Temizle", actRow.transform, () => {
             currentTasks.Clear();
             RefreshTaskListUI();
-        }, new Color(0.7f, 0.2f, 0.2f));
+        }, new Color(0.7f, 0.2f, 0.2f)).GetComponentInChildren<TextMeshProUGUI>().fontSize = 18;
     }
 
     private void RefreshTaskListUI()
     {
-        // Container içindeki eski satırları temizle
-        foreach (Transform child in taskContainer.transform)
-        {
-            Destroy(child.gameObject);
-        }
+        foreach (Transform child in taskContainer.transform) Destroy(child.gameObject);
 
         if (currentTasks.Count == 0)
         {
@@ -371,53 +414,65 @@ public class RobotUIManager : MonoBehaviour
 
         for (int i = 0; i < currentTasks.Count; i++)
         {
-            int index = i; // Closure için
+            int index = i;
             var t = currentTasks[i];
-            
-            // Satır Konteyneri
             GameObject row = new GameObject("TaskRow_" + i);
             row.transform.SetParent(taskContainer.transform, false);
-            HorizontalLayoutGroup hlg = row.AddComponent<HorizontalLayoutGroup>();
-            hlg.childControlWidth = false; hlg.childForceExpandWidth = false;
-            hlg.spacing = 10;
-            LayoutElement rowLe = row.AddComponent<LayoutElement>();
-            rowLe.minHeight = 40;
 
-            // Metin
+            Image bg = row.AddComponent<Image>();
+            bg.color = new Color(0.12f, 0.15f, 0.20f, 1f);
+
+            HorizontalLayoutGroup hlg = row.AddComponent<HorizontalLayoutGroup>();
+            hlg.childControlWidth = true; hlg.childForceExpandWidth = false;
+            hlg.childControlHeight = true; hlg.childForceExpandHeight = false;
+            hlg.spacing = 10;
+            hlg.padding = new RectOffset(10, 10, 10, 10);
+            hlg.childAlignment = TextAnchor.MiddleLeft;
+
+            LayoutElement rowLe = row.AddComponent<LayoutElement>();
+
+            // Drag Handle
+            Button dragHandle = CreateButton("≡", row.transform, () => {}, textNormal);
+            dragHandle.GetComponent<LayoutElement>().minWidth = 50;
+            dragHandle.GetComponentInChildren<TextMeshProUGUI>().fontSize = 36;
+            TaskDragHandler dragHandler = dragHandle.gameObject.AddComponent<TaskDragHandler>();
+            dragHandler.container = taskContainer.transform;
+            dragHandler.targetRow = row.transform;
+            dragHandler.onReorder = (oldIdx, newIdx) => {
+                var item = currentTasks[oldIdx];
+                currentTasks.RemoveAt(oldIdx);
+                currentTasks.Insert(newIdx, item);
+                RefreshTaskListUI();
+            };
+
             string listStr = "";
-            if (t.type == RobotController.RobotTaskType.MoveTo) listStr = $"{i + 1}. Git (Açısal Hedef)";
-            else if (t.type == RobotController.RobotTaskType.Wait) listStr = $"{i + 1}. Bekle ({t.waitTime} sn)";
+            if (t.type == RobotController.RobotTaskType.MoveTo) listStr = $"{i + 1}. Git";
+            else if (t.type == RobotController.RobotTaskType.Wait) listStr = $"{i + 1}. Bekle";
             else if (t.type == RobotController.RobotTaskType.Pick) listStr = $"{i + 1}. Tut";
             else if (t.type == RobotController.RobotTaskType.Place) listStr = $"{i + 1}. Bırak";
 
-            TextMeshProUGUI txt = CreateText(listStr, row.transform, 22, textNormal);
+            TextMeshProUGUI txt = CreateText(listStr, row.transform, 26, textNormal);
             txt.alignment = TextAlignmentOptions.Left;
-            LayoutElement txtLe = txt.gameObject.AddComponent<LayoutElement>();
-            txtLe.flexibleWidth = 1; // Genişleyebildiği kadar genişlesin
+            txt.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
 
-            // Kopyala Butonu
-            Button copyBtn = CreateButton("Kopyala", row.transform, () => {
-                RobotController.RobotTask newTask = new RobotController.RobotTask();
-                newTask.type = currentTasks[index].type;
-                newTask.waitTime = currentTasks[index].waitTime;
-                if (currentTasks[index].targetAnglesRad != null)
-                {
-                    newTask.targetAnglesRad = new float[6];
-                    System.Array.Copy(currentTasks[index].targetAnglesRad, newTask.targetAnglesRad, 6);
+            Button btnCopy = CreateButton("+", row.transform, () => {
+                var copy = new RobotController.RobotTask { type = t.type, waitTime = t.waitTime };
+                if (t.targetAnglesRad != null) {
+                    copy.targetAnglesRad = new float[6];
+                    System.Array.Copy(t.targetAnglesRad, copy.targetAnglesRad, 6);
                 }
-                currentTasks.Insert(index + 1, newTask);
+                currentTasks.Insert(index + 1, copy);
                 RefreshTaskListUI();
-            }, new Color(0.2f, 0.4f, 0.8f));
-            copyBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 16;
-            copyBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(100, 35);
+            }, new Color(0.2f, 0.6f, 0.2f));
+            btnCopy.GetComponent<LayoutElement>().minWidth = 50;
+            btnCopy.GetComponentInChildren<TextMeshProUGUI>().fontSize = 28;
 
-            // Sil Butonu
-            Button delBtn = CreateButton("Sil", row.transform, () => {
+            Button btnDelete = CreateButton("Sil", row.transform, () => {
                 currentTasks.RemoveAt(index);
                 RefreshTaskListUI();
             }, new Color(0.8f, 0.2f, 0.2f));
-            delBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 16;
-            delBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(80, 35);
+            btnDelete.GetComponent<LayoutElement>().minWidth = 55;
+            btnDelete.GetComponentInChildren<TextMeshProUGUI>().fontSize = 24;
         }
     }
 
@@ -426,29 +481,14 @@ public class RobotUIManager : MonoBehaviour
         if (taskStatusText != null) taskStatusText.text = "Durum: " + status;
     }
 
-    public void ForceShowUI()
-    {
-        if (canvasObj != null && !canvasObj.activeSelf)
-        {
-            canvasObj.SetActive(true);
-        }
-    }
-
-    public void ShowEmergencyAlert(string reason)
-    {
-        // UI Popup kaldırıldı. RobotController içindeki renk değişimi kullanılacak.
-    }
-
     private void CreateFKPanel()
     {
         fkPanel = new GameObject("FKPanel");
         fkPanel.transform.SetParent(contentArea.transform, false);
         fkPanel.AddComponent<RectTransform>();
         VerticalLayoutGroup vlg = fkPanel.AddComponent<VerticalLayoutGroup>();
-        vlg.spacing = 15; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
+        vlg.spacing = 2; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
         allPanels.Add(fkPanel);
-
-        CreateText("Eklem Kontrolü", fkPanel.transform, 32, Color.white, FontStyles.Bold);
 
         float[] mins = { -180, -130, -145, -270, -115, -270 };
         float[] maxs = {  180, 147.5f, 145,  270,  140,  270 };
@@ -458,21 +498,20 @@ public class RobotUIManager : MonoBehaviour
             int index = i;
             GameObject row = new GameObject($"J{i+1}_Row");
             row.transform.SetParent(fkPanel.transform, false);
-            row.AddComponent<LayoutElement>().minHeight = 45;
+            row.AddComponent<LayoutElement>().minHeight = 32;
             HorizontalLayoutGroup hlg = row.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 10; 
+            hlg.spacing = 6; 
             hlg.childControlWidth = false; 
             hlg.childControlHeight = false; 
             hlg.childAlignment = TextAnchor.MiddleCenter;
 
-            TextMeshProUGUI label = CreateText($"J{i+1}", row.transform, 22, accentBlue, FontStyles.Bold);
-            label.GetComponent<RectTransform>().sizeDelta = new Vector2(45, 40);
+            TextMeshProUGUI label = CreateText($"J{i+1}", row.transform, 28, accentBlue, FontStyles.Bold);
+            label.GetComponent<RectTransform>().sizeDelta = new Vector2(45, 32);
 
-            // Slider Objesi
             GameObject sliderObj = new GameObject("Slider");
             sliderObj.transform.SetParent(row.transform, false);
             RectTransform sliderRt = sliderObj.AddComponent<RectTransform>();
-            sliderRt.sizeDelta = new Vector2(280, 30);
+            sliderRt.sizeDelta = new Vector2(450, 32);
             Slider slider = sliderObj.AddComponent<Slider>();
 
             GameObject bg = new GameObject("Background");
@@ -493,8 +532,8 @@ public class RobotUIManager : MonoBehaviour
             slider.minValue = mins[i];
             slider.maxValue = maxs[i];
 
-            TextMeshProUGUI valText = CreateText("0°", row.transform, 20, textNormal);
-            valText.GetComponent<RectTransform>().sizeDelta = new Vector2(70, 40);
+            TextMeshProUGUI valText = CreateText("0°", row.transform, 28, textNormal);
+            valText.GetComponent<RectTransform>().sizeDelta = new Vector2(85, 32);
 
             slider.onValueChanged.AddListener((val) => {
                 valText.text = $"{val:F0}°";
@@ -507,10 +546,18 @@ public class RobotUIManager : MonoBehaviour
 
     private void OnFKSliderChanged()
     {
-        if (robot == null) return;
+        if (robot == null || robot.IsMoving()) return;
         float[] angles = new float[6];
         for (int i = 0; i < 6; i++) angles[i] = fkSliders[i].value;
         robot.MoveToAnglesSmoothDeg(angles, 0.5f, 10);
+        
+        if (ikX != null && ikY != null && ikZ != null)
+        {
+            Vector3 pos = robot.GetCurrentEndEffectorPosition();
+            ikX.text = $"{pos.x * 1000f:F1}";
+            ikY.text = $"{pos.y * 1000f:F1}";
+            ikZ.text = $"{pos.z * 1000f:F1}";
+        }
     }
 
     private void CreateIKPanel()
@@ -519,19 +566,17 @@ public class RobotUIManager : MonoBehaviour
         ikPanel.transform.SetParent(contentArea.transform, false);
         ikPanel.AddComponent<RectTransform>();
         VerticalLayoutGroup vlg = ikPanel.AddComponent<VerticalLayoutGroup>();
-        vlg.spacing = 15; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
+        vlg.spacing = 8; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
         allPanels.Add(ikPanel);
 
-        CreateText("Ters Kinematik Analizi", ikPanel.transform, 32, Color.white, FontStyles.Bold);
+        ikX = CreateInputField("X (mm)", ikPanel.transform);
+        ikY = CreateInputField("Y (mm)", ikPanel.transform);
+        ikZ = CreateInputField("Z (mm)", ikPanel.transform);
 
-        ikX = CreateInputField("X Koordinatı (mm)", ikPanel.transform);
-        ikY = CreateInputField("Y Koordinatı (mm)", ikPanel.transform);
-        ikZ = CreateInputField("Z Koordinatı (mm)", ikPanel.transform);
-
-        ikErrorText = CreateText("", ikPanel.transform, 22, new Color(0.9f, 0.3f, 0.3f));
+        ikErrorText = CreateText("", ikPanel.transform, 20, new Color(0.9f, 0.3f, 0.3f));
 
         CreateButton("Hesapla ve Git", ikPanel.transform, () => {
-            if (robot == null) return;
+            if (robot == null || robot.IsMoving()) return;
             if (float.TryParse(ikX.text, out float x) && float.TryParse(ikY.text, out float y) && float.TryParse(ikZ.text, out float z))
             {
                 ikErrorText.text = "Hesaplanıyor...";
@@ -539,7 +584,6 @@ public class RobotUIManager : MonoBehaviour
                 
                 Vector3 targetPos = new Vector3(x / 1000f, y / 1000f, z / 1000f);
                 
-                // IK çöz ve sonuçları göster
                 float[] currentAnglesRad = new float[6];
                 for (int i = 0; i < 6; i++)
                 {
@@ -555,43 +599,47 @@ public class RobotUIManager : MonoBehaviour
                     ikErrorText.text = "Çözüm Bulundu!";
                     ikErrorText.color = new Color(0.3f, 0.9f, 0.3f);
                     
-                    // Eklem açılarını göster
-                    string angles = "Eklem Açıları (derece):\n";
                     for (int i = 0; i < 6; i++)
                     {
-                        angles += $"  J{i+1}: {solutionRad[i] * Mathf.Rad2Deg:F1}°";
-                        if (i < 5) angles += "\n";
+                        float deg = solutionRad[i] * Mathf.Rad2Deg;
+                        if (fkSliders[i] != null)
+                            fkSliders[i].SetValueWithoutNotify(deg);
+                    }
+                    
+                    string angles = "Açılar: ";
+                    for (int i = 0; i < 6; i++)
+                    {
+                        angles += $"J{i+1}:{solutionRad[i] * Mathf.Rad2Deg:F0}° ";
                     }
                     ikResultText.text = angles;
                 }
                 else
                 {
-                    ikErrorText.text = "Hedefe ulaşılamadı! Çalışma alanı dışında.";
+                    ikErrorText.text = "Hedefe ulaşılamadı!";
                     ikErrorText.color = new Color(0.9f, 0.3f, 0.3f);
                     ikResultText.text = "";
                 }
             }
             else
             {
-                ikErrorText.text = "Lütfen geçerli sayılar girin!";
+                ikErrorText.text = "Geçerli sayılar girin!";
                 ikErrorText.color = new Color(0.9f, 0.3f, 0.3f);
             }
         }, accentBlue);
         
-        // Sonuç Paneli - Eklem Açıları
         GameObject resultBox = new GameObject("IKResultBox");
         resultBox.transform.SetParent(ikPanel.transform, false);
         LayoutElement rle = resultBox.AddComponent<LayoutElement>();
-        rle.minHeight = 120;
+        rle.minHeight = 60;
         Image rImg = resultBox.AddComponent<Image>();
         rImg.color = new Color(0.06f, 0.1f, 0.16f, 0.8f);
         
-        ikResultText = CreateText("", resultBox.transform, 20, accentBlue);
+        ikResultText = CreateText("", resultBox.transform, 24, accentBlue);
         ikResultText.alignment = TextAlignmentOptions.TopLeft;
         RectTransform ikResRt = ikResultText.GetComponent<RectTransform>();
         StretchRect(ikResRt);
-        ikResRt.offsetMin = new Vector2(15, 10);
-        ikResRt.offsetMax = new Vector2(-15, -10);
+        ikResRt.offsetMin = new Vector2(10, 5);
+        ikResRt.offsetMax = new Vector2(-10, -5);
     }
 
     private void CreateWorkspacePanel()
@@ -600,12 +648,12 @@ public class RobotUIManager : MonoBehaviour
         workspacePanel.transform.SetParent(contentArea.transform, false);
         workspacePanel.AddComponent<RectTransform>();
         VerticalLayoutGroup vlg = workspacePanel.AddComponent<VerticalLayoutGroup>();
-        vlg.spacing = 20; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
+        vlg.spacing = 10; vlg.childControlWidth = true; vlg.childForceExpandHeight = false;
         allPanels.Add(workspacePanel);
 
-        CreateText("Çalışma Uzayı Analizi", workspacePanel.transform, 32, Color.white, FontStyles.Bold);
         wsStepInput = CreateInputField("Adım Derecesi (Örn: 15)", workspacePanel.transform);
         wsResultText = CreateText("Analiz Bekleniyor...", workspacePanel.transform, 24, textNormal);
+        wsResultText.gameObject.AddComponent<LayoutElement>().minHeight = 50;
 
         CreateButton("Analizi Başlat", workspacePanel.transform, () => {
             if (robot == null) return;
@@ -616,7 +664,7 @@ public class RobotUIManager : MonoBehaviour
             wsResultText.text = "Taranıyor...";
             robot.StartWorkspaceAnalysis(step, (points, isDone) => {
                 DrawParticleCloud(points);
-                wsResultText.text = $"Analiz İstatistikleri:\nNokta Sayısı: {points.Count}\nDurum: {(isDone ? "TAMAMLANDI" : "Taranıyor...")}";
+                wsResultText.text = $"Nokta: {points.Count} | {(isDone ? "TAMAMLANDI" : "Taranıyor...")}";
             });
         }, accentBlue);
 
@@ -644,19 +692,6 @@ public class RobotUIManager : MonoBehaviour
         main.startColor = new Color(1f, 0.2f, 0f, 0.8f);
         main.simulationSpace = ParticleSystemSimulationSpace.Local; 
         var em = wsParticleSystem.emission; em.enabled = false; 
-
-        // Toggle: İzi Göster / Gizle
-        bool wsVisible = true;
-        Button toggleBtn = null;
-        toggleBtn = CreateButton("İzi Gizle", workspacePanel.transform, () => {
-            wsVisible = !wsVisible;
-            psObj.SetActive(wsVisible);
-            if (toggleBtn != null)
-            {
-                TextMeshProUGUI btnText = toggleBtn.GetComponentInChildren<TextMeshProUGUI>();
-                if (btnText != null) btnText.text = wsVisible ? "İzi Gizle" : "İzi Göster";
-            }
-        }, buttonNormal);
         
         CreateButton("İzi Sil", workspacePanel.transform, () => {
             if (wsParticleSystem != null) wsParticleSystem.Clear();
@@ -738,6 +773,15 @@ public class RobotUIManager : MonoBehaviour
         }
         
         if (targetPanel != null) targetPanel.SetActive(true);
+        
+        // Tab vurgulama
+        GameObject[] panelOrder = { taskPanel, fkPanel, ikPanel, workspacePanel };
+        for (int i = 0; i < menuTabButtons.Count && i < panelOrder.Length; i++)
+        {
+            bool active = (panelOrder[i] == targetPanel);
+            menuTabButtons[i].GetComponent<Image>().color = active ? accentBlue : buttonNormal;
+            menuTabLabels[i].color = active ? Color.white : textNormal;
+        }
     }
 
     private GameObject CreatePanelContainer(string name, float width, Color bgColor)
@@ -769,32 +813,12 @@ public class RobotUIManager : MonoBehaviour
         return tmp;
     }
 
-    private Button CreateMenuButton(string text, Transform parent, UnityEngine.Events.UnityAction onClick)
-    {
-        GameObject btnObj = new GameObject("MenuButton");
-        btnObj.transform.SetParent(parent, false);
-        LayoutElement le = btnObj.AddComponent<LayoutElement>();
-        le.minHeight = 70; // Buton boyutu mobilde parmak için büyütüldü
-
-        Button btn = btnObj.AddComponent<Button>();
-        btn.onClick.AddListener(onClick);
-
-        TextMeshProUGUI tmp = CreateText(text, btnObj.transform, 24, textNormal); // Yazı boyutu büyütüldü
-        tmp.alignment = TextAlignmentOptions.Left;
-        
-        RectTransform rt = tmp.GetComponent<RectTransform>();
-        StretchRect(rt);
-        rt.offsetMin = new Vector2(30, 0); // Soldan padding
-
-        return btn;
-    }
-
     private Button CreateButton(string text, Transform parent, UnityEngine.Events.UnityAction onClick, Color bgColor)
     {
         GameObject btnObj = new GameObject("Button");
         btnObj.transform.SetParent(parent, false);
         LayoutElement le = btnObj.AddComponent<LayoutElement>();
-        le.minHeight = 70;
+        le.minHeight = 45;
 
         Image img = btnObj.AddComponent<Image>();
         img.color = bgColor;
@@ -802,7 +826,8 @@ public class RobotUIManager : MonoBehaviour
         Button btn = btnObj.AddComponent<Button>();
         btn.onClick.AddListener(onClick);
 
-        CreateText(text, btnObj.transform, 26, Color.white, FontStyles.Bold);
+        TextMeshProUGUI tmp = CreateText(text, btnObj.transform, 18, Color.white, FontStyles.Bold);
+        StretchRect(tmp.GetComponent<RectTransform>());
 
         return btn;
     }
@@ -812,7 +837,7 @@ public class RobotUIManager : MonoBehaviour
         GameObject inputObj = new GameObject("InputField");
         inputObj.transform.SetParent(parent, false);
         LayoutElement le = inputObj.AddComponent<LayoutElement>();
-        le.minHeight = 60;
+        le.minHeight = 40;
 
         Image img = inputObj.AddComponent<Image>();
         img.color = new Color(0.1f, 0.15f, 0.25f, 1f);
@@ -824,9 +849,9 @@ public class RobotUIManager : MonoBehaviour
         StretchRect(textObj.AddComponent<RectTransform>());
         TextMeshProUGUI tmp = textObj.AddComponent<TextMeshProUGUI>();
         tmp.color = Color.white;
-        tmp.fontSize = 22;
+        tmp.fontSize = 18;
         tmp.alignment = TextAlignmentOptions.Left;
-        tmp.margin = new Vector4(15, 0, 0, 0);
+        tmp.margin = new Vector4(10, 0, 0, 0);
         inputField.textComponent = tmp;
 
         GameObject placeholderObj = new GameObject("Placeholder");
@@ -835,9 +860,9 @@ public class RobotUIManager : MonoBehaviour
         TextMeshProUGUI placeholderTmp = placeholderObj.AddComponent<TextMeshProUGUI>();
         placeholderTmp.text = placeholderText;
         placeholderTmp.color = new Color(0.5f, 0.5f, 0.6f, 1f);
-        placeholderTmp.fontSize = 22;
+        placeholderTmp.fontSize = 18;
         placeholderTmp.alignment = TextAlignmentOptions.Left;
-        placeholderTmp.margin = new Vector4(15, 0, 0, 0);
+        placeholderTmp.margin = new Vector4(10, 0, 0, 0);
         inputField.placeholder = placeholderTmp;
 
         return inputField;

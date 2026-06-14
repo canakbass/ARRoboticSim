@@ -79,16 +79,16 @@ public class RobotSelectBridge : MonoBehaviour
 
         RectTransform rt = robotBtnObj.AddComponent<RectTransform>();
 
-        // Ekranın Sol Üst köşesine sabitle (Alt kısımdaki UI ile çakışmasın)
-        rt.anchorMin = new Vector2(0, 1);
-        rt.anchorMax = new Vector2(0, 1);
-        rt.pivot = new Vector2(0, 1);
-        rt.sizeDelta = new Vector2(300, 90);
-        rt.anchoredPosition = new Vector2(40, -60); // Sol üstten biraz boşluk bırak
+        // Ekranın Sol Alt köşesine sabitle
+        rt.anchorMin = new Vector2(0, 0);
+        rt.anchorMax = new Vector2(0, 0);
+        rt.pivot = new Vector2(0, 0);
+        rt.sizeDelta = new Vector2(350, 100);
+        rt.anchoredPosition = new Vector2(40, 140); // Sol alttan biraz boşluk bırak
 
-        // Görsel: Koyu mor-mavi gradient tarzı arka plan
+        // Görsel: Siyah arka plan
         Image img = robotBtnObj.AddComponent<Image>();
-        img.color = new Color(0.15f, 0.55f, 0.85f, 0.95f);
+        img.color = new Color(0.1f, 0.1f, 0.1f, 0.95f);
 
         // Buton
         robotBtn = robotBtnObj.AddComponent<Button>();
@@ -96,9 +96,9 @@ public class RobotSelectBridge : MonoBehaviour
 
         // Hover efekti
         ColorBlock cb = robotBtn.colors;
-        cb.normalColor = new Color(0.15f, 0.55f, 0.85f, 0.95f);
-        cb.highlightedColor = new Color(0.20f, 0.65f, 0.95f, 1f);
-        cb.pressedColor = new Color(0.10f, 0.45f, 0.75f, 1f);
+        cb.normalColor = new Color(0.1f, 0.1f, 0.1f, 0.95f);
+        cb.highlightedColor = new Color(0.25f, 0.25f, 0.25f, 1f);
+        cb.pressedColor = new Color(0.35f, 0.35f, 0.35f, 1f);
         robotBtn.colors = cb;
         robotBtn.targetGraphic = img;
 
@@ -111,7 +111,7 @@ public class RobotSelectBridge : MonoBehaviour
 
         TextMeshProUGUI txt = txtObj.AddComponent<TextMeshProUGUI>();
         txt.text = "Robot Kontrol";
-        txt.fontSize = 24;
+        txt.fontSize = 28;
         txt.color = Color.white;
         txt.fontStyle = FontStyles.Bold;
         txt.alignment = TextAlignmentOptions.Center;
