@@ -10,14 +10,16 @@ class StaubliTX90Kinematics:
         # Standard DH Parameters for Staubli TX90
         # Dimensions in meters
         self.d1 = 0.478
+        self.a1 = 0.050 # Shoulder offset (URDF joint_2, x)
+        self.d2 = 0.050 # Lateral elbow offset (URDF joint_3, y)
         self.a2 = 0.425
         self.d4 = 0.425
         self.d6 = 0.100 # End effector offset, adjust based on tool
 
         # DH Table: [theta_offset, d, a, alpha]
         self.dh_params = [
-            [0,          self.d1, 0,       -np.pi / 2],
-            [-np.pi / 2, 0,       self.a2, 0],
+            [0,          self.d1, self.a1, -np.pi / 2],
+            [-np.pi / 2, self.d2, self.a2, 0],
             [np.pi / 2,  0,       0,       np.pi / 2],
             [0,          self.d4, 0,       -np.pi / 2],
             [0,          0,       0,       np.pi / 2],

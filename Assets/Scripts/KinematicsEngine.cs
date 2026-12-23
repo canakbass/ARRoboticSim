@@ -9,6 +9,8 @@ public class KinematicsEngine
 {
     // DH Parameters (TX90)
     private readonly float d1 = 0.478f;
+    private readonly float a1 = 0.050f; // Omuz kaçıklığı (URDF joint_2, x)
+    private readonly float d2 = 0.050f; // Dirsek yana kaçıklığı (URDF joint_3, y)
     private readonly float a2 = 0.425f;
     private readonly float d4 = 0.425f;
     private readonly float d6 = 0.100f; // Uç işlevci ofseti
@@ -28,9 +30,9 @@ public class KinematicsEngine
     public KinematicsEngine()
     {
         // J1
-        dh[0, 0] = 0f;               dh[0, 1] = d1; dh[0, 2] = 0f; dh[0, 3] = -Mathf.PI / 2f;
+        dh[0, 0] = 0f;               dh[0, 1] = d1; dh[0, 2] = a1; dh[0, 3] = -Mathf.PI / 2f;
         // J2
-        dh[1, 0] = -Mathf.PI / 2f;   dh[1, 1] = 0f; dh[1, 2] = a2; dh[1, 3] = 0f;
+        dh[1, 0] = -Mathf.PI / 2f;   dh[1, 1] = d2; dh[1, 2] = a2; dh[1, 3] = 0f;
         // J3
         dh[2, 0] = Mathf.PI / 2f;    dh[2, 1] = 0f; dh[2, 2] = 0f; dh[2, 3] = Mathf.PI / 2f;
         // J4
