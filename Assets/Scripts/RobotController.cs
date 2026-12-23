@@ -175,7 +175,7 @@ public class RobotController : MonoBehaviour
         if (isEmergencyStopped) return; // Zaten durmuşsa tekrar tetikleme
         
         isEmergencyStopped = true;
-        if (trajectoryCoroutine != null) StopCoroutine(trajectoryCoroutine);
+        StopRunningMotion();
 
         Debug.LogError($"<color=red>[ACİL DURDURMA]</color> {reason}");
     }
@@ -184,6 +184,12 @@ public class RobotController : MonoBehaviour
     {
         isEmergencyStopped = false;
         Debug.Log("<color=green>[RobotController]</color> Acil durdurma sıfırlandı. Robot tekrar harekete hazır.");
+    }
+
+    private void StopRunningMotion()
+    {
+        if (trajectoryCoroutine != null) StopCoroutine(trajectoryCoroutine);
+        trajectoryCoroutine = null; // Aksi halde IsMoving() durdurulduktan sonra da true kalır
     }
 
     public bool IsMoving()
@@ -210,14 +216,14 @@ public class RobotController : MonoBehaviour
         var trajectory = planner.PlanTrajectory(currentAnglesRad, targetAnglesRad, duration, steps);
 
         // Coroutine başlat
-        if (trajectoryCoroutine != null) StopCoroutine(trajectoryCoroutine);
-        trajectoryCoroutine = StartCoroutine(PlayTrajectory(trajectory));
+        StopRunningMotion();
+        trajectoryCoroutine = StartCoroutine(PlaySingleTrajectory(trajectory));
     }
 
     public void ExecuteTaskSequence(List<RobotTask> tasks)
     {
         if (isEmergencyStopped) return;
-        if (trajectoryCoroutine != null) StopCoroutine(trajectoryCoroutine);
+        StopRunningMotion();
         trajectoryCoroutine = StartCoroutine(PlayTaskSequence(tasks));
     }
 
@@ -241,7 +247,9 @@ public class RobotController : MonoBehaviour
                         if (joints[j] != null) currentAnglesRad[j] = joints[j].xDrive.target * Mathf.Deg2Rad;
                     }
                     var trajectory = planner.PlanTrajectory(currentAnglesRad, task.targetAnglesRad, 2.0f, 100);
-                    yield return StartCoroutine(PlayTrajectory(trajectory));
+                    // Ayrı bir coroutine olarak başlatılmaz; yoksa acil durdurma yalnız diziyi durdurur, kol hareketi sürer
+                    IEnumerator motion = PlayTrajectory(trajectory);
+                    while (motion.MoveNext()) yield return motion.Current;
                     break;
 
                 case RobotTaskType.Wait:
@@ -320,6 +328,14 @@ public class RobotController : MonoBehaviour
         }
         
         if (ui != null) ui.UpdateTaskStatus("Görev Başarıyla Tamamlandı!");
+        trajectoryCoroutine = null;
+    }
+
+    private IEnumerator PlaySingleTrajectory(List<TrajectoryPlanner.TrajectoryPoint> trajectory)
+    {
+        IEnumerator motion = PlayTrajectory(trajectory);
+        while (motion.MoveNext()) yield return motion.Current;
+        trajectoryCoroutine = null;
     }
 
     private IEnumerator PlayTrajectory(List<TrajectoryPlanner.TrajectoryPoint> trajectory)
@@ -383,13 +399,11 @@ public class RobotController : MonoBehaviour
 
         Debug.Log($"<color=cyan>[Animasyon Bitti]</color> Ulaşılan FK Pozisyonu: X:{finalPos.x:F3}, Y:{finalPos.y:F3}, Z:{finalPos.z:F3}");
         Debug.Log($"<color=orange>[Dinamik (Statik)]</color> {payloadMass}kg Yük İçin Motor Torkları (Nm) -> J1:{torques[0]:F1} J2:{torques[1]:F1} J3:{torques[2]:F1} J4:{torques[3]:F1} J5:{torques[4]:F1} J6:{torques[5]:F1}");
-        
-        trajectoryCoroutine = null;
     }
 
     public void StopAllMovements()
     {
-        if (trajectoryCoroutine != null) StopCoroutine(trajectoryCoroutine);
+        StopRunningMotion();
         
         for (int i = 0; i < 6; i++)
         {
@@ -409,7 +423,7 @@ public class RobotController : MonoBehaviour
 
     public void SnapToHomePosition()
     {
-        if (trajectoryCoroutine != null) StopCoroutine(trajectoryCoroutine);
+        StopRunningMotion();
         for (int i = 0; i < 6; i++)
         {
             if (joints[i] != null)
