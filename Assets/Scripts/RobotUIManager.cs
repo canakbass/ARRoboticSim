@@ -680,7 +680,11 @@ public class RobotUIManager : MonoBehaviour
         wsParticleSystem = psObj.AddComponent<ParticleSystem>();
         
         ParticleSystemRenderer psr = psObj.GetComponent<ParticleSystemRenderer>();
-        Material particleMat = new Material(Shader.Find("Legacy Shaders/Particles/Alpha Blended"));
+        // Legacy gölgelendirici derlemeye (APK) dahil edilmemiş olabilir; o durumda Shader.Find null döner.
+        // "Sprites/Default" projede "Always Included Shaders" listesindedir.
+        Shader particleShader = Shader.Find("Legacy Shaders/Particles/Alpha Blended");
+        if (particleShader == null) particleShader = Shader.Find("Sprites/Default");
+        Material particleMat = new Material(particleShader);
         particleMat.mainTexture = CreateCircleTexture(32);
         psr.material = particleMat;
 
